@@ -1,0 +1,55 @@
+server:
+  port: 8080
+
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWK_URI:http://keycloak:8180/realms/unibl-attendance/protocol/openid-connect/certs}
+  cloud:
+    gateway:
+      routes:
+        - id: course-roster-route
+          uri: lb://course-roster-service
+          predicates:
+            - Path=/api/courses/**,/api/students/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: courseServiceCb
+                fallbackUri: forward:/fallback/course-service
+        - id: attendance-qr-route
+          uri: lb://attendance-qr-service
+          predicates:
+            - Path=/api/sessions/**,/api/attendance/**,/ws-attendance/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: attendanceServiceCb
+                fallbackUri: forward:/fallback/attendance-service
+        - id: analytics-export-route
+          uri: lb://analytics-export-service
+          predicates:
+            - Path=/api/analytics/**,/api/exports/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: analyticsServiceCb
+                fallbackUri: forward:/fallback/analytics-service
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      courseServiceCb:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+      attendanceServiceCb:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+      analyticsServiceCb:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s

@@ -1,0 +1,48 @@
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 30000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+  rabbitmq:
+    listener:
+      simple:
+        missing-queues-fatal: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWK_URI:http://keycloak:8180/realms/unibl-attendance/protocol/openid-connect/certs}
+
+attendance:
+  auth:
+    allowed-domain: ${AUTH_ALLOWED_DOMAIN:student.etf.unibl.org}
+    staff-domain: ${STAFF_ALLOWED_DOMAIN:etf.unibl.org}
+  qr:
+    rotation-interval-seconds: ${QR_REFRESH_SECONDS:15}
+    allow-previous-window-grace: false
+  analytics:
+    threshold-percent: ${ANALYTICS_THRESHOLD_PERCENT:70}
+
+eureka:
+  client:
+    eureka-server-connect-timeout-seconds: 15
+    eureka-server-read-timeout-seconds: 20
+    serviceUrl:
+      defaultZone: ${EUREKA_URI:http://discovery-service:8761/eureka}
+  instance:
+    preferIpAddress: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true

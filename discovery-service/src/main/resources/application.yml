@@ -1,0 +1,28 @@
+server:
+  port: 8761
+spring:
+  application:
+    name: discovery-service
+eureka:
+  instance:
+    hostname: discovery-service
+    prefer-ip-address: false
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: http://discovery-service:8761/eureka/
+  server:
+    enable-self-preservation: false
+    wait-time-in-ms-when-sync-empty: 0
+    peer-node-read-timeout-ms: 5000
+    peer-node-connect-timeout-ms: 5000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

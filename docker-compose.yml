@@ -1,0 +1,274 @@
+networks:
+  qr-net:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: qr-postgres
+    hostname: postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-attendance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-attendance_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-attendance_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-attendance} -d ${POSTGRES_DB:-attendance_db}"]
+      start_period: 15s
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - qr-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: qr-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      start_period: 10s
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks:
+      - qr-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: qr-rabbitmq
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbitmq
+      RABBITMQ_ERLANG_COOKIE: unibl_qr_cookie_2026
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit vm_memory_high_watermark 0.85"
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5672 || wget -q -O /dev/null http://127.0.0.1:15672/"]
+      start_period: 120s
+      interval: 10s
+      timeout: 5s
+      retries: 36
+    networks:
+      - qr-net
+
+  keycloak:
+    build:
+      context: ./keycloak
+    container_name: qr-keycloak
+    restart: unless-stopped
+    command: ["start", "--optimized", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HTTP_PORT: 8180
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-attendance_db}
+      KC_DB_USERNAME: ${POSTGRES_USER:-attendance}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-attendance_pass}
+      KC_DB_POOL_INITIAL_SIZE: 5
+      KC_DB_POOL_MIN_SIZE: 5
+      KC_DB_POOL_MAX_SIZE: 15
+      QUARKUS_DATASOURCE_JDBC_ACQUISITION_TIMEOUT: 30s
+      JAVA_OPTS_APPEND: "-Xms128m -Xmx512m"
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/8180 && printf "GET /realms/unibl-attendance HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && IFS= read -r line <&3 && [[ "$$line" == *"200"* ]]'
+      start_period: 60s
+      interval: 10s
+      timeout: 10s
+      retries: 36
+    networks:
+      - qr-net
+
+  discovery-service:
+    build:
+      context: ./discovery-service
+    container_name: qr-discovery
+    hostname: discovery-service
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8761/ > /dev/null"]
+      start_period: 60s
+      interval: 5s
+      timeout: 10s
+      retries: 48
+    networks:
+      - qr-net
+
+  config-service:
+    build:
+      context: ./config-service
+    container_name: qr-config
+    hostname: config-service
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./config-repo:/config-repo:ro
+    depends_on:
+      discovery-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8888/application/default > /dev/null"]
+      start_period: 60s
+      interval: 5s
+      timeout: 10s
+      retries: 48
+    networks:
+      - qr-net
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+    container_name: qr-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      EUREKA_URI: http://discovery-service:8761/eureka
+      CONFIG_URI: http://config-service:8888
+      KEYCLOAK_JWK_URI: http://keycloak:8180/realms/unibl-attendance/protocol/openid-connect/certs
+      SPRING_DATA_REDIS_HOST: redis
+    depends_on:
+      config-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/liveness > /dev/null"]
+      start_period: 120s
+      interval: 10s
+      timeout: 10s
+      retries: 45
+    networks:
+      - qr-net
+
+  course-roster-service:
+    build:
+      context: ./course-roster-service
+    container_name: qr-course-roster
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      EUREKA_URI: http://discovery-service:8761/eureka
+      CONFIG_URI: http://config-service:8888
+      KEYCLOAK_JWK_URI: http://keycloak:8180/realms/unibl-attendance/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-attendance_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-attendance}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-attendance_pass}
+      AUTH_ALLOWED_DOMAIN: ${AUTH_ALLOWED_DOMAIN:-student.etf.unibl.org}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      config-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health/liveness > /dev/null"]
+      start_period: 120s
+      interval: 10s
+      timeout: 10s
+      retries: 45
+    networks:
+      - qr-net
+
+  attendance-qr-service:
+    build:
+      context: ./attendance-qr-service
+    container_name: qr-attendance
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      EUREKA_URI: http://discovery-service:8761/eureka
+      CONFIG_URI: http://config-service:8888
+      KEYCLOAK_JWK_URI: http://keycloak:8180/realms/unibl-attendance/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-attendance_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-attendance}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-attendance_pass}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_RABBITMQ_HOST: rabbitmq
+      QR_HMAC_SECRET: ${QR_HMAC_SECRET:-change-me-in-prod-hmac-sha256-secret-key-2026}
+      QR_REFRESH_SECONDS: ${QR_REFRESH_SECONDS:-15}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+      config-service:
+        condition: service_healthy
+      course-roster-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health/liveness > /dev/null"]
+      start_period: 120s
+      interval: 10s
+      timeout: 10s
+      retries: 45
+    networks:
+      - qr-net
+
+  analytics-export-service:
+    build:
+      context: ./analytics-export-service
+    container_name: qr-analytics-export
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      EUREKA_URI: http://discovery-service:8761/eureka
+      CONFIG_URI: http://config-service:8888
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-attendance_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-attendance}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-attendance_pass}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      ANALYTICS_THRESHOLD_PERCENT: ${ANALYTICS_THRESHOLD_PERCENT:-70}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+      config-service:
+        condition: service_healthy
+      attendance-qr-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health/liveness > /dev/null"]
+      start_period: 120s
+      interval: 10s
+      timeout: 10s
+      retries: 45
+    networks:
+      - qr-net

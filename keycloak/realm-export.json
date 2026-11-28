@@ -1,0 +1,41 @@
+{
+  "realm": "unibl-attendance",
+  "enabled": true,
+  "roles": {
+    "realm": [
+      { "name": "STAFF", "description": "Nastavnici, asistenti i demonstratori" },
+      { "name": "STUDENT", "description": "Studenti fakulteta" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "qr-attendance-web",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://localhost:8080/*", "http://localhost:3000/*"],
+      "webOrigins": ["*"]
+    }
+  ],
+  "users": [
+    {
+      "username": "marko.markovic@etf.unibl.org",
+      "email": "marko.markovic@etf.unibl.org",
+      "firstName": "Marko",
+      "lastName": "Marković",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Nastavnik123!", "temporary": false }],
+      "realmRoles": ["STAFF"]
+    },
+    {
+      "username": "petar.covic@student.etf.unibl.org",
+      "email": "petar.covic@student.etf.unibl.org",
+      "firstName": "Petar",
+      "lastName": "Čović",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Student123!", "temporary": false }],
+      "realmRoles": ["STUDENT"]
+    }
+  ]
+}

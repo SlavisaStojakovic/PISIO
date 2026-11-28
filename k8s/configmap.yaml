@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qr-attendance-config
+  namespace: qr-attendance
+data:
+  AUTH_ALLOWED_DOMAIN: "student.etf.unibl.org"
+  STAFF_ALLOWED_DOMAIN: "etf.unibl.org"
+  QR_REFRESH_SECONDS: "15"
+  ANALYTICS_THRESHOLD_PERCENT: "70"
+  EUREKA_URI: "http://discovery-service:8761/eureka"
+  CONFIG_URI: "http://config-service:8888"

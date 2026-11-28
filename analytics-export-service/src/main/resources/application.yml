@@ -1,0 +1,27 @@
+server:
+  port: 8083
+spring:
+  application:
+    name: analytics-export-service
+  config:
+    import: optional:configserver:${CONFIG_URI:http://config-service:8888}
+  cloud:
+    config:
+      request-read-timeout: 30000
+  rabbitmq:
+    listener:
+      simple:
+        missing-queues-fatal: false
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: ${EUREKA_URI:http://discovery-service:8761/eureka}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true

@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discovery-service
+  namespace: qr-attendance
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: discovery-service }
+  template:
+    metadata:
+      labels: { app: discovery-service }
+    spec:
+      containers:
+        - name: discovery-service
+          image: qr-attendance/discovery-service:1.0.0
+          ports: [{ containerPort: 8761 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: discovery-service
+  namespace: qr-attendance
+spec:
+  selector: { app: discovery-service }
+  ports: [{ port: 8761, targetPort: 8761 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: qr-attendance
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: api-gateway }
+  template:
+    metadata:
+      labels: { app: api-gateway }
+    spec:
+      containers:
+        - name: api-gateway
+          image: qr-attendance/api-gateway:1.0.0
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: qr-attendance-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: qr-attendance
+spec:
+  type: LoadBalancer
+  selector: { app: api-gateway }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attendance-qr-service
+  namespace: qr-attendance
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: attendance-qr-service }
+  template:
+    metadata:
+      labels: { app: attendance-qr-service }
+    spec:
+      containers:
+        - name: attendance-qr-service
+          image: qr-attendance/attendance-qr-service:1.0.0
+          ports: [{ containerPort: 8082 }]
+          envFrom:
+            - configMapRef: { name: qr-attendance-config }
